@@ -21,4 +21,8 @@ pub struct MistralConfig {
     pub rope_scaling: Option<RopeScaling>,
     #[serde(default)]
     pub use_bidirectional_attention: Option<bool>,
+    #[serde(default)]
+    pub head_dim: Option<usize>,
+    #[serde(default)]
+    pub is_causal: Option<bool>,
 }

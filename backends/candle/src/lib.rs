@@ -136,6 +136,7 @@ enum Config {
     #[serde(rename = "mpnet")]
     MPNet(MPNetConfig),
     #[allow(dead_code)] // NOTE: As it's only used when `cuda` feature is enabled
+    #[serde(alias = "ministral3")]
     Mistral(MistralConfig),
     #[serde(rename(deserialize = "modernbert"))]
     ModernBert(ModernBertConfig),
@@ -568,6 +569,8 @@ impl CandleBackend {
                         sliding_window: config.sliding_window,
                         rope_scaling: config.rope_scaling,
                         use_bidirectional_attention: config.use_bidirectional_attention,
+                        head_dim: config.head_dim,
+                        is_causal: None,
                     };
                     Ok(Box::new(
                         FlashMistralModel::load(vb, &config, model_type).s()?,
@@ -736,5 +739,100 @@ impl<O> WrapErr<O> for Result<O, candle::Error> {
     }
     fn e(self) -> Result<O, BackendError> {
         self.map_err(|e| BackendError::Inference(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layers::RopeScaling;
+
+    const NEMOTRON_CONFIG: &str = r#"{
+        "architectures": ["Ministral3Model"],
+        "attention_dropout": 0.0,
+        "bos_token_id": 1,
+        "dtype": "bfloat16",
+        "eos_token_id": 2,
+        "head_dim": 128,
+        "hidden_act": "silu",
+        "hidden_size": 2048,
+        "initializer_range": 0.02,
+        "intermediate_size": 6144,
+        "is_causal": false,
+        "llama_4_scaling": {"beta": 0.1, "original_max_position_embeddings": 16384},
+        "max_position_embeddings": 262144,
+        "model_type": "ministral3",
+        "nemo_version": "0.3.0rc0",
+        "num_attention_heads": 24,
+        "num_hidden_layers": 16,
+        "num_key_value_heads": 8,
+        "pad_token_id": 11,
+        "pooling": "avg",
+        "rms_norm_eps": 1e-05,
+        "rope_parameters": {
+            "apply_yarn_scaling": false,
+            "beta_fast": 32.0,
+            "beta_slow": 1.0,
+            "factor": 16.0,
+            "llama_4_scaling_beta": 0.1,
+            "mscale": 1.0,
+            "mscale_all_dim": 1.0,
+            "original_max_position_embeddings": 16384,
+            "rope_theta": 1000000.0,
+            "rope_type": "yarn",
+            "type": "yarn"
+        },
+        "rope_theta": 1000000.0,
+        "sliding_window": null,
+        "tie_word_embeddings": true,
+        "transformers_version": "5.5.0",
+        "use_cache": true,
+        "vocab_size": 131072
+    }"#;
+
+    const PLAIN_MISTRAL_CONFIG: &str = r#"{
+        "model_type": "mistral",
+        "vocab_size": 32000,
+        "hidden_size": 4096,
+        "intermediate_size": 14336,
+        "num_hidden_layers": 32,
+        "num_attention_heads": 32,
+        "num_key_value_heads": 8,
+        "hidden_act": "silu",
+        "max_position_embeddings": 32768,
+        "initializer_range": 0.02,
+        "rms_norm_eps": 1e-05,
+        "rope_theta": 10000.0
+    }"#;
+
+    #[test]
+    fn ministral3_config_parses_as_mistral() {
+        let Config::Mistral(c) = serde_json::from_str::<Config>(NEMOTRON_CONFIG).unwrap() else {
+            panic!("not Mistral")
+        };
+        assert_eq!(c.head_dim, Some(128));
+        assert_eq!(c.is_causal, Some(false));
+        let rp = c.rope_parameters.as_ref().unwrap();
+        assert_eq!(
+            rp.rope_scaling().unwrap(),
+            Some(RopeScaling::Yarn {
+                factor: 16.0,
+                original_max_position_embeddings: 16384,
+                beta_fast: 32.0,
+                beta_slow: 1.0
+            })
+        );
+        assert_eq!(rp.llama_4_scaling_beta, Some(0.1));
+    }
+
+    #[test]
+    fn plain_mistral_config_unchanged() {
+        let Config::Mistral(c) = serde_json::from_str::<Config>(PLAIN_MISTRAL_CONFIG).unwrap()
+        else {
+            panic!("not Mistral")
+        };
+        assert_eq!(c.head_dim, None);
+        assert_eq!(c.is_causal, None);
+        assert!(c.rope_parameters.is_none() && c.rope_scaling.is_none());
     }
 }
