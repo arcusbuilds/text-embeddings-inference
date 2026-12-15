@@ -32,6 +32,7 @@ fn get_mscale(scale: f32, mscale: f32) -> f32 {
 }
 
 impl RopeParameters {
+    #[allow(dead_code)] // NOTE: As it's only used when `cuda` feature is enabled
     pub fn rope_scaling(&self) -> Result<Option<RopeScaling>> {
         if self.rope_type != "yarn" {
             return Ok(None);
@@ -64,6 +65,7 @@ impl RopeParameters {
     }
 }
 
+#[allow(dead_code)] // NOTE: As it's only used when `cuda` feature is enabled
 pub fn llama_4_attn_scale(
     position: u32,
     beta: f32,
